@@ -38,7 +38,7 @@
           <h2>{{lesson.subject}}</h2>
           <p>Subject: {{lesson.subject}}</p>
           <p>Location: {{lesson.location}}</p>
-          <p>Unit Price: Rs {{lesson.price}}</p>
+          <p>Price: Rs {{lesson.price}}</p>
           <p>Spaces Available: {{lesson.spaces}}</p>
           <p>Teacher: {{lesson.teacher_fn}} {{lesson.teacher_ln}}</p>
           <p>{{cartLessonCount(lesson.id)}} in cart</p>
@@ -57,7 +57,7 @@
         </div>
       </div>
       <div v-else>
-        <h1>Check Out Page</h1>
+        <h1>Shopping Cart Page</h1>
         <button v-on:click="viewCart">
           <i class="fa fa-arrow-left"></i>Return to Lessons
         </button>
@@ -66,42 +66,31 @@
         <div v-for="lesson in cartLessons" :key="lesson.id">
           <h2>{{lesson.subject}}</h2>
           <img :src="imageUrl(lesson)" :alt="lesson.subject" width="200" />
-          <p>Unit Price: Rs {{lesson.price}}</p>
+          <p>Price: Rs {{lesson.price}}</p>
           <p>Quantity: {{cartLessonCount(lesson.id)}}</p>
           <p>Total: Rs {{lesson.price * cartLessonCount(lesson.id)}}</p>
           <button v-on:click="removeItem(lesson)">Remove one</button>
         </div>
+
         <div>
-          <label for="customerName">Name:</label>
-          <input id="customerName" v-model="customerName" type="text" />
-          <p v-if="customerName && !isNameValid">
-            Name must contain letters only.
-          </p>
-
-          <label for="customerPhone">Phone:</label>
-          <input id="customerPhone" v-model="customerPhone" type="text" />
-          <p v-if="customerPhone && !isPhoneValid">
-            Phone must contain numbers only.
-          </p>
-
-          <button
-            v-on:click="submitOrder"
-            :disabled="
-              !isNameValid ||
-              !isPhoneValid ||
-              cartItemCount === 0 ||
-              isSubmitting ||
-              orderSubmitted
-            "
-          >
-            {{ isSubmitting ? "Submitting..." : orderSubmitted ? "Order
-            submitted" : "Checkout (Rs " + cartTotal + ")" }}
-          </button>
-          <p v-if="orderError">{{orderError}}</p>
-          <p v-if="orderSubmitted">
-            Thank you, {{customerName}}. Your order has been submitted.
+          <label for="name">Name:</label>
+          <input type="text" id="name" v-model="name" />
+          <p v-if="name && !isNameValid">Name must contain letters only.</p>
+        </div>
+        <div>
+          <label for="phone">Phone:</label>
+          <input type="text" id="phone" v-model="phone" />
+          <p v-if="phone && !isPhoneValid">
+            Phone number must contain digits only.
           </p>
         </div>
+        <button
+          v-on:click="submitOrder"
+          :disabled="cartItemCount === 0 || !isCheckoutValid"
+        >
+          Checkout
+        </button>
+        <p v-if="orderSubmitted">Order submitted successfully!</p>
       </div>
     </div>
 
@@ -117,17 +106,24 @@
             cart: [],
             sortBy: "subject", // Default (Initialise) sort by subject
             sortOrder: "ascending",
-            customerName: "",
-            customerPhone: "",
-            orderSubmitted: false,
-            isSubmitting: false,
-            orderError: "",
+            name: "",
+            phone: "",
+            orderSubmitted: false, // Track if the order has been submitted
           };
         },
         created() {
           this.fetchData();
         },
         computed: {
+          isNameValid() {
+            return /^[A-Za-z]+$/.test(this.name.trim());
+          },
+          isPhoneValid() {
+            return /^[0-9]+$/.test(this.phone.trim());
+          },
+          isCheckoutValid() {
+            return this.isNameValid && this.isPhoneValid;
+          },
           cartItemCount() {
             return this.cart.length;
           },
@@ -135,20 +131,6 @@
             return this.lessons.filter(
               (lesson) => this.cartLessonCount(lesson.id) > 0,
             );
-          },
-          cartTotal() {
-            let total = 0;
-            for (let i = 0; i < this.cartLessons.length; i++) {
-              const lesson = this.cartLessons[i];
-              total += lesson.price * this.cartLessonCount(lesson.id);
-            }
-            return total;
-          },
-          isNameValid() {
-            return /^[A-Za-z]+$/.test(this.customerName);
-          },
-          isPhoneValid() {
-            return /^5[0-9]{7}$/.test(this.customerPhone);
           },
           sortedLessons() {
             // Sort a copy so the original lessons list stays unchanged.
@@ -175,67 +157,34 @@
           },
         },
         methods: {
+          checkout() {
+            if (!this.name || !this.phone) {
+              ("Please enter your name and phone number.");
+              return;
+            }
+          },
+          submitOrder() {
+            if (this.isNameValid && this.isPhoneValid) {
+              this.orderSubmitted = true;
+            }
+          },
+
           imageUrl(lesson) {
             return TUITIONS_URL + lesson.image;
           },
           viewCart() {
             this.showLesson = !this.showLesson;
           },
-          async submitOrder() {
-            if (
-              !this.isNameValid ||
-              !this.isPhoneValid ||
-              this.cartItemCount === 0 ||
-              this.isSubmitting ||
-              this.orderSubmitted
-            ) {
-              return;
-            }
-
-            this.isSubmitting = true;
-            this.orderError = "";
-            try {
-              const cartItems = this.cartLessons.map((lesson) => ({
-                lessonID: lesson.id,
-                spaces: this.cartLessonCount(lesson.id),
-              }));
-              const response = await fetch(TUITIONS_URL + "/orders", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  name: this.customerName.trim(),
-                  phone: this.customerPhone.trim(),
-                  lessonIDs: cartItems.map((item) => item.lessonID),
-                  spaces: cartItems.map((item) => item.spaces),
-                }),
-              });
-              const result = await response.json();
-              if (!response.ok) {
-                throw new Error(
-                  result.error || `HTTP error! status: ${response.status}`,
-                );
-              }
-
-              this.orderSubmitted = true;
-              this.cart = [];
-            } catch (error) {
-              this.orderError = error.message;
-              console.error("Error submitting order:", error);
-            } finally {
-              this.isSubmitting = false;
-            }
-          },
           addItem(lesson) {
-            if (this.canAddToCart(lesson)) {
-              this.orderSubmitted = false;
-              this.orderError = "";
+            if (lesson.spaces > 0) {
               this.cart.push(lesson.id);
+              lesson.spaces--;
             }
           },
           removeItem(lesson) {
             if (this.cartLessonCount(lesson.id) > 0) {
-              this.orderError = "";
               this.cart.splice(this.cart.indexOf(lesson.id), 1);
+              lesson.spaces++;
             }
           },
           cartLessonCount(id) {
@@ -248,7 +197,7 @@
             return count;
           },
           canAddToCart(lesson) {
-            return this.cartLessonCount(lesson.id) < lesson.spaces;
+            return lesson.spaces > 0;
           },
           async fetchData() {
             try {
@@ -269,3 +218,5 @@
     </script>
   </body>
 </html>
+
+<!-- order{ Name tel lesson.id lesson.quantity} -->
