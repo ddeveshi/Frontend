@@ -159,37 +159,6 @@
           },
         },
         methods: {
-          async submitOrder() {
-            if (!this.isCheckoutValid || this.cartItemCount === 0) return;
-
-            this.orderSubmitted = false;
-            this.orderError = "";
-            const order = {
-              name: this.name.trim(),
-              phone: this.phone.trim(),
-              lessonIDs: this.cartLessons.map((lesson) => lesson.id),
-              spaces: this.cartLessons.map((lesson) =>
-                this.cartLessonCount(lesson.id),
-              ),
-            };
-
-            try {
-              const response = await fetch(`${TUITIONS_URL}/orders`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(order),
-              });
-              if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-              }
-              this.orderSubmitted = true;
-            } catch (error) {
-              console.error("Error submitting order:", error);
-              this.orderError =
-                "Order could not be submitted. Please try again.";
-            }
-          },
-
           imageUrl(lesson) {
             return TUITIONS_URL + lesson.image;
           },
@@ -234,42 +203,65 @@
             }
           },
           async submitOrder() {
-            if (!this.isCheckoutValid) {
-              alert("Please enter a valid name and phone number.");
-              return;
-            }
+            if (!this.isCheckoutValid || this.cartItemCount === 0) return;
 
+            this.orderSubmitted = false;
+            this.orderError = "";
+            const lessonsToUpdate = this.cartLessons;
             const order = {
-              name: this.name,
-              tel: this.phone,
-              lessons: this.cart.map((lessonId) => {
-                const lesson = this.lessons.find((l) => l.id === lessonId);
-                return {
-                  id: lesson.id,
-                  quantity: this.cartLessonCount(lesson.id),
-                };
-              }),
+              name: this.name.trim(),
+              phone: this.phone.trim(),
+              lessonIDs: lessonsToUpdate.map((lesson) => lesson.id),
+              spaces: lessonsToUpdate.map((lesson) =>
+                this.cartLessonCount(lesson.id),
+              ),
             };
 
             try {
-              const response = await fetch(TUITIONS_URL + "/orders", {
+              const response = await fetch(`${TUITIONS_URL}/orders`, {
                 method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                },
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(order),
               });
-
               if (!response.ok) {
                 throw new Error(`HTTP error! status: ${response.status}`);
               }
-
-              const result = await response.json();
-              console.log(result);
-              this.orderSubmitted = true;
-              this.cart = [];
             } catch (error) {
               console.error("Error submitting order:", error);
+              this.orderError =
+                "Order could not be submitted. Please try again.";
+              return;
+            }
+
+            this.orderSubmitted = true;
+            this.cart = [];
+
+            try {
+              for (const lesson of lessonsToUpdate) {
+                await this.updateLesson(lesson);
+              }
+            } catch (error) {
+              console.error(
+                "Order was submitted, but available spaces could not be updated:",
+                error,
+              );
+              this.orderError =
+                "Order submitted, but available spaces could not be updated.";
+            }
+          },
+          async updateLesson(lesson) {
+            const response = await fetch(
+              `${TUITIONS_URL}/lessons/${lesson._id}`,
+              {
+                method: "PUT",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ spaces: lesson.spaces }),
+              },
+            );
+            if (!response.ok) {
+              throw new Error(`HTTP error! status: ${response.status}`);
             }
           },
         },
