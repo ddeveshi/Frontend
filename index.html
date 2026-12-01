@@ -257,7 +257,7 @@
           },
           async updateLesson(lesson) {
             const response = await fetch(
-              `${TUITIONS_URL}/lessons/${lesson._id}`,
+              `${TUITIONS_URL}/lessons/${lesson.id}`,
               {
                 method: "PUT",
                 headers: {
