@@ -17,6 +17,11 @@
         <button v-on:click="viewCart" :disabled="cartItemCount === 0">
           <i class="fa fa-shopping-cart"></i>View Cart ({{cartItemCount}})
         </button>
+        <input
+          v-model="searchQuery"
+          placeholder="Search lessons..."
+          @input="searchLessons"
+        />
         <div>
           <label for="sortBy">Sort lessons by:</label>
           <select id="sortBy" v-model="sortBy">
@@ -111,6 +116,7 @@
             phone: "",
             orderSubmitted: false, // Track if the order has been submitted
             orderError: "",
+            searchQuery: "", // Track the search query
           };
         },
         created() {
@@ -263,6 +269,29 @@
             if (!response.ok) {
               throw new Error(`HTTP error! status: ${response.status}`);
             }
+          },
+          searchLessons() {
+            const query = this.searchQuery.trim();
+            if (query === "") {
+              this.fetchData(); // Fetch all lessons if search query is empty
+              return;
+            }
+            fetch(
+              `${TUITIONS_URL}/lessons/search?q=${encodeURIComponent(query)}`,
+            )
+              // sends a GET request tobackend; encodeURIComponent(query) converts special characters into URL-safe format
+              .then((response) => {
+                if (!response.ok) {
+                  throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return response.json();
+              })
+              .then((data) => {
+                this.lessons = data;
+              })
+              .catch((error) => {
+                console.error("Error searching lessons:", error);
+              });
           },
         },
       });
