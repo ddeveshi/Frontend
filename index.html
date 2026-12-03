@@ -37,6 +37,15 @@
             <option value="descending">Descending</option>
           </select>
         </div>
+        <!-- Teachers Info -->
+        <label for="teacher">Teacher:</label>
+        <select id="teacher" v-model="selectedTeacher">
+          <option :value="null">All teachers</option>
+          <option v-for="teacher in teachers" :value="teacher">
+            {{teacher.first_name}} {{teacher.last_name}}
+          </option>
+        </select>
+
         <!-- Lessons Info -->
         <div v-for="lesson in sortedLessons" :key="lesson.id">
           <img :src="imageUrl(lesson)" :alt="lesson.subject" width="200" />
@@ -47,10 +56,7 @@
           <p>Spaces Available: {{lesson.spaces}}</p>
           <p>Teacher: {{lesson.teacher_fn}} {{lesson.teacher_ln}}</p>
           <p>{{cartLessonCount(lesson.id)}} in cart</p>
-          <button
-            v-on:click="addItem(lesson)"
-            :disabled="!canAddToCart(lesson)"
-          >
+          <button v-on:click="addItem(lesson)" :disabled="lesson.spaces === 0">
             Add to Cart
           </button>
           <button
@@ -80,13 +86,15 @@
         <div>
           <label for="name">Name:</label>
           <input type="text" id="name" v-model="name" />
-          <p v-if="name && !isNameValid">Name must contain letters only.</p>
+          <p v-if="name && !isNameValid">
+            Name must contain letters and spaces only.
+          </p>
         </div>
         <div>
           <label for="phone">Phone:</label>
           <input type="text" id="phone" v-model="phone" />
           <p v-if="phone && !isPhoneValid">
-            Phone number must contain digits only.
+            Phone number must be 8 digits starting with 5 (e.g. 51234567).
           </p>
         </div>
         <button
@@ -102,7 +110,6 @@
 
     <script>
       const TUITIONS_URL = "http://localhost:3000";
-      const { createApp } = Vue;
       const myApp = Vue.createApp({
         data() {
           return {
@@ -117,17 +124,21 @@
             orderSubmitted: false, // Track if the order has been submitted
             orderError: "",
             searchQuery: "", // Track the search query
+            teachers: [],
+            selectedTeacher: null,
+            searchIds: null, // Track the IDs of lessons matching the search query
           };
         },
         created() {
           this.fetchData();
+          this.fetchTeachers();
         },
         computed: {
           isNameValid() {
-            return /^[A-Za-z]+$/.test(this.name.trim());
+            return /^[A-Za-z ]+$/.test(this.name.trim());
           },
           isPhoneValid() {
-            return /^[0-9]+$/.test(this.phone.trim());
+            return /^5[0-9]{7}$/.test(this.phone.trim());
           },
           isCheckoutValid() {
             return this.isNameValid && this.isPhoneValid;
@@ -141,27 +152,28 @@
             );
           },
           sortedLessons() {
-            // Sort a copy so the original lessons list stays unchanged.
-            const sorted = [...this.lessons];
-            sorted.sort(
-              (
-                first,
-                second, // first and second are the two lessons being compared
-              ) => {
-                let result;
-                if (this.sortBy === "price" || this.sortBy === "spaces") {
-                  result = first[this.sortBy] - second[this.sortBy];
-                } else {
-                  // For subject and location, we use localeCompare for string comparison
-                  result = first[this.sortBy].localeCompare(
-                    second[this.sortBy],
-                  );
-                }
+            // 1. choose which lessons to show
+            const shown = [];
+            for (const lesson of this.lessons) {
+              const matchesSearch =
+                this.searchIds === null || this.searchIds.includes(lesson.id);
+              const matchesTeacher =
+                this.selectedTeacher === null ||
+                this.selectedTeacher.lessonIDs.includes(lesson.id);
+              if (matchesSearch && matchesTeacher) {
+                shown.push(lesson);
+              }
+            }
 
-                return this.sortOrder === "ascending" ? result : -result;
-              },
-            );
-            return sorted;
+            // 2. sort them
+            shown.sort((a, b) => {
+              let result = 0;
+              if (a[this.sortBy] > b[this.sortBy]) result = 1;
+              if (a[this.sortBy] < b[this.sortBy]) result = -1;
+              if (this.sortOrder === "descending") result = -result;
+              return result;
+            });
+            return shown;
           },
         },
         methods: {
@@ -170,6 +182,8 @@
           },
           viewCart() {
             this.showLesson = !this.showLesson;
+            this.orderSubmitted = false; // clear old messages
+            this.orderError = "";
           },
           addItem(lesson) {
             if (lesson.spaces > 0) {
@@ -185,34 +199,36 @@
           },
           cartLessonCount(id) {
             let count = 0;
-            for (let i = 0; i < this.cart.length; i++) {
-              if (this.cart[i] === id) {
+            for (const cartId of this.cart) {
+              if (cartId === id) {
                 count++;
               }
             }
             return count;
           },
-          canAddToCart(lesson) {
-            return lesson.spaces > 0;
-          },
           async fetchData() {
             try {
-              const url = TUITIONS_URL + "/lessons";
-              let response = await fetch(url);
-              if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-              }
+              const response = await fetch(`${TUITIONS_URL}/lessons`);
+              if (!response.ok) throw new Error(response.status);
               this.lessons = await response.json();
-              console.log(this.lessons);
             } catch (error) {
-              console.error("Error fetching data:", error);
+              console.error("Error fetching lessons:", error);
+            }
+          },
+          async fetchTeachers() {
+            try {
+              const response = await fetch(`${TUITIONS_URL}/teachers`);
+              if (!response.ok) throw new Error(response.status);
+              this.teachers = await response.json();
+            } catch (error) {
+              console.error("Error fetching teachers:", error);
             }
           },
           async submitOrder() {
             if (!this.isCheckoutValid || this.cartItemCount === 0) return;
-
             this.orderSubmitted = false;
             this.orderError = "";
+
             const lessonsToUpdate = this.cartLessons;
             const order = {
               name: this.name.trim(),
@@ -229,30 +245,17 @@
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(order),
               });
-              if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`);
-              }
-            } catch (error) {
-              console.error("Error submitting order:", error);
-              this.orderError =
-                "Order could not be submitted. Please try again.";
-              return;
-            }
-
-            this.orderSubmitted = true;
-            this.cart = [];
-
-            try {
+              if (!response.ok) throw new Error(response.status);
+              this.orderSubmitted = true;
+              this.cart = [];
               for (const lesson of lessonsToUpdate) {
                 await this.updateLesson(lesson);
               }
             } catch (error) {
-              console.error(
-                "Order was submitted, but available spaces could not be updated:",
-                error,
-              );
-              this.orderError =
-                "Order submitted, but available spaces could not be updated.";
+              console.error("Error with order:", error);
+              this.orderError = this.orderSubmitted
+                ? "Order submitted, but spaces could not be updated."
+                : "Order could not be submitted. Please try again.";
             }
           },
           async updateLesson(lesson) {
@@ -260,38 +263,30 @@
               `${TUITIONS_URL}/lessons/${lesson.id}`,
               {
                 method: "PUT",
-                headers: {
-                  "Content-Type": "application/json",
-                },
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ spaces: lesson.spaces }),
               },
             );
-            if (!response.ok) {
-              throw new Error(`HTTP error! status: ${response.status}`);
-            }
+            if (!response.ok) throw new Error(response.status);
           },
-          searchLessons() {
+          async searchLessons() {
             const query = this.searchQuery.trim();
             if (query === "") {
-              this.fetchData(); // Fetch all lessons if search query is empty
+              this.searchIds = null; // null means "show everything"
               return;
             }
-            fetch(
-              `${TUITIONS_URL}/lessons/search?q=${encodeURIComponent(query)}`,
-            )
-              // sends a GET request tobackend; encodeURIComponent(query) converts special characters into URL-safe format
-              .then((response) => {
-                if (!response.ok) {
-                  throw new Error(`HTTP error! status: ${response.status}`);
-                }
-                return response.json();
-              })
-              .then((data) => {
-                this.lessons = data;
-              })
-              .catch((error) => {
-                console.error("Error searching lessons:", error);
-              });
+            try {
+              const response = await fetch(
+                `${TUITIONS_URL}/lessons/search?q=${encodeURIComponent(query)}`,
+              );
+              if (!response.ok) throw new Error(response.status);
+              const results = await response.json();
+              // ignore old replies if the user has typed more since
+              if (query !== this.searchQuery.trim()) return;
+              this.searchIds = results.map((lesson) => lesson.id);
+            } catch (error) {
+              console.error("Error searching lessons:", error);
+            }
           },
         },
       });
@@ -299,5 +294,3 @@
     </script>
   </body>
 </html>
-
-<!-- order{ Name tel lesson.id lesson.quantity} -->
